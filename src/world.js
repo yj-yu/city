@@ -290,7 +290,7 @@ export function buildRoads(scene, world) {
   const segs = []; // 미니맵·차 길 찾기용
   // 교차로: 차도(동네길 이상) 두 개 넘게 만나는 점. 횡단보도를 긋고, 보도는 교차로 안에서 끊는다
   const ways = [];
-  for (const a of world.r) { const pts = []; for (let i = 3; i + 1 < a.length; i += 2) pts.push([a[i], a[i + 1]]); ways.push({ c: a[0], w: a[1], bridge: a[2], pts }); }
+  for (const a of world.r) { const pts = []; for (let i = 3; i + 1 < a.length; i += 2) pts.push([a[i], a[i + 1]]); ways.push({ c: a[0], w: a[1], bridge: a[2] & 1, oneway: !!(a[2] & 2), pts }); }
   const nk = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
   const node = new Map();
   ways.forEach((r, wi) => { if (r.c > 4) return; r.pts.forEach((p, i) => { const k = nk(p[0], p[1]); let o = node.get(k); if (!o) node.set(k, o = { x: p[0], z: p[1], arms: [] }); o.arms.push({ wi, i }); }); });
@@ -304,8 +304,11 @@ export function buildRoads(scene, world) {
   const jgrid = new Map(), JG = 40;
   for (const j of junctions) { const k = Math.floor(j.x / JG) * 100003 + Math.floor(j.z / JG); (jgrid.get(k) || jgrid.set(k, []).get(k)).push(j); }
   const nearJ = (x, z) => { const gi = Math.floor(x / JG), gj = Math.floor(z / JG); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of jgrid.get((gi + a) * 100003 + gj + b) || []) if (Math.hypot(j.x - x, j.z - z) < j.R + 4) return true; return false; };
-  const SIDE = lin([0.66, 0.63, 0.60]), WHITE = [0.86, 0.86, 0.86];
-  for (const r of ways) {
+  const SIDE = lin([0.66, 0.63, 0.60]), WHITE = [0.86, 0.86, 0.86], BUSRED = lin([0.62, 0.22, 0.20]);
+  // 중앙 버스 전용 차로: OSM에 표시가 없어 거리뷰로 확인한 길만 (관악로, 서울대입구역 로드뷰 2025-06)
+  const BUS_ROADS = new Set(['관악로']);
+  const rname = new Map(world.rn || []);
+  ways.forEach((r, wi) => {
     const c = r.c, w = r.w, pts = r.pts, n = pts.length;
     // 촘촘히 (6 m → 차선 점선을 위해 3 m)
     const P = [pts[0]];
@@ -313,13 +316,13 @@ export function buildRoads(scene, world) {
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3));
       for (let k = 1; k <= m; k++) P.push([ax + (bx - ax) * k / m, az + (bz - az) * k / m]);
     }
-    if (P.length < 2) continue;
+    if (P.length < 2) return;
     segs.push({ c, w, pts });
     const mid = P[Math.floor(P.length / 2)];
     const map = c === 8 ? wchunks : chunks, key = chunkKey(mid[0], mid[1]);
     let B = map.get(key); if (!B) map.set(key, B = new GeoBuf());
     ribbon(B, P, w, ROAD_Y[c], lin(ROAD_COL[c]), 0);
-    if (c > 4 || r.bridge) continue;
+    if (c > 4 || r.bridge) return;
     let L = lchunks.get(key); if (!L) lchunks.set(key, L = new GeoBuf());
     // 보도: 차도(동네길 이상) 양옆, 교차로 안에서는 끊는다 (거리뷰: 서울대입구역·신림역 큰길은 3~5 m 보도)
     const sw = c <= 1 ? 4 : c <= 3 ? 3 : 1.8;
@@ -329,17 +332,26 @@ export function buildRoads(scene, world) {
     for (const q of runs) { ribbon(B, q, sw, ROAD_Y[c] + 0.12, SIDE, w / 2 + sw / 2); ribbon(B, q, sw, ROAD_Y[c] + 0.12, SIDE, -(w / 2 + sw / 2)); }
     if (c <= 3 && w >= 9) {
       // 가운데 노란 겹선, 가장자리 흰 선, 차로 사이 흰 점선
-      for (const q of runs) { // 교차로 안에서는 선을 끊는다
-        ribbon(L, q, 0.15, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], 0.15);
-        ribbon(L, q, 0.15, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], -0.15);
+      // 붉은 중앙 버스 차로: 양방향 길은 가운데 선 양옆, 방향별로 나뉜 길은 왼쪽(안쪽) 차로
+      if (BUS_ROADS.has(rname.get(wi))) for (const q of runs) {
+        if (r.oneway) ribbon(L, q, 3.1, ROAD_Y[c] + 0.02, BUSRED, -(w / 2 - 2.2));
+        else if (w >= 14) { ribbon(L, q, 3.1, ROAD_Y[c] + 0.02, BUSRED, 1.85); ribbon(L, q, 3.1, ROAD_Y[c] + 0.02, BUSRED, -1.85); }
+      }
+      for (const q of runs) { // 교차로 안에서는 선을 끊는다. 중앙선은 양방향 길에만
+        if (!r.oneway) {
+          ribbon(L, q, 0.15, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], 0.15);
+          ribbon(L, q, 0.15, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], -0.15);
+        }
         ribbon(L, q, 0.18, ROAD_Y[c] + 0.03, WHITE, w / 2 - 0.6);
         ribbon(L, q, 0.18, ROAD_Y[c] + 0.03, WHITE, -(w / 2 - 0.6));
       }
-      const lanes = Math.max(1, Math.floor((w / 2 - 0.6) / 3.2));
-      for (let l = 1; l < lanes; l++) for (const sgn of [1, -1])
-        for (let i = 0; i + 1 < P.length; i += 2) if (!nearJ(P[i][0], P[i][1])) ribbon(L, [P[i], P[i + 1]], 0.15, ROAD_Y[c] + 0.03, WHITE, sgn * l * 3.2);
+      // 차로 점선: 양방향은 가운데에서 바깥으로, 일방통행은 왼쪽 가장자리부터
+      const offs = [];
+      if (r.oneway) { const nl = Math.max(1, Math.round((w - 1.2) / 3.2)), lw = (w - 1.2) / nl; for (let l = 1; l < nl; l++) offs.push(-(w / 2 - 0.6) + l * lw); }
+      else { const lanes = Math.max(1, Math.floor((w / 2 - 0.6) / 3.2)); for (let l = 1; l < lanes; l++) offs.push(l * 3.2, -l * 3.2); }
+      for (const o of offs) for (let i = 0; i + 1 < P.length; i += 2) if (!nearJ(P[i][0], P[i][1])) ribbon(L, [P[i], P[i + 1]], 0.15, ROAD_Y[c] + 0.03, WHITE, o);
     }
-  }
+  });
   // 횡단보도: 교차로에서 나가는 차도마다, 교차로 가장자리 바로 바깥에 얼룩말 줄
   for (const j of junctions) {
     for (const { wi, i } of j.arms) {
@@ -354,6 +366,11 @@ export function buildRoads(scene, world) {
           const cx = qx + nx * o, cz = qz + nz * o;
           ribbon(L, [[cx - dx * 1.5, cz - dz * 1.5], [cx + dx * 1.5, cz + dz * 1.5]], 0.5, ROAD_Y[r.c] + 0.04, WHITE, 0);
         }
+        // 정지선: 횡단보도 바로 바깥, 교차로로 들어오는 쪽 절반 (오른쪽 통행)
+        const sx = j.x + dx * (at + 2.8), sz = j.z + dz * (at + 2.8), e = r.w / 2 - 0.3;
+        // 일방통행은 교차로로 들어오는 쪽(점 순서상 앞쪽 팔)에만 온 폭으로
+        if (r.oneway) { if (dir < 0) ribbon(L, [[sx + nx * e, sz + nz * e], [sx - nx * e, sz - nz * e]], 0.45, ROAD_Y[r.c] + 0.04, WHITE, 0); }
+        else if (r.w >= 9) ribbon(L, [[sx - nx * 0.3, sz - nz * 0.3], [sx - nx * e, sz - nz * e]], 0.45, ROAD_Y[r.c] + 0.04, WHITE, 0);
       }
     }
   }

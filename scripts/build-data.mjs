@@ -266,7 +266,8 @@ for (const e of osm.elements) {
   if (t.width && parseFloat(t.width) > 0 && c >= 4) w = Math.min(parseFloat(t.width), 14);
   if (t.oneway === 'yes' && c <= 3 && !(lanes > 0)) w *= 0.6;
   const pts = ring(e.geometry);
-  roads.push({ c, w: r1(w), pts, name: t.name || '', bridge: !!(t.bridge && t.bridge !== 'no') });
+  const oneway = t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout';
+  roads.push({ c, w: r1(w), pts: t.oneway === '-1' ? ring(e.geometry).reverse() : pts, name: t.name || '', bridge: !!(t.bridge && t.bridge !== 'no'), oneway: oneway || t.oneway === '-1' });
 }
 if (SNU) { // 캠퍼스 안 길은 rpg 길로 대신한다
   const keep = [];
@@ -491,7 +492,7 @@ const world = {
   bml: buildings.length, // 이 번호부터는 Overture(기계학습) 바닥
   bn: buildings.map((b, i) => b.name ? [i, b.name] : null).filter(Boolean),
   f: fill.map(b => [b.h, b.k, ...flat(b.pts)]),
-  r: roads.map(r => [r.c, r.w, r.bridge ? 1 : 0, ...flat(r.pts)]),
+  r: roads.map(r => [r.c, r.w, (r.bridge ? 1 : 0) | (r.oneway ? 2 : 0), ...flat(r.pts)]), // 세 번째 값: 1 다리, 2 일방통행(점 순서가 진행 방향)
   rn: roads.map((r, i) => r.name ? [i, r.name] : null).filter(Boolean),
   places,
   snu: SNU ? { ...snuT, files: fs.existsSync('public/snu') ? fs.readdirSync('public/snu').filter(f => f.endsWith('.glb')).sort() : [],

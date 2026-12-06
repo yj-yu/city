@@ -25,7 +25,7 @@ for (const a of B) for (const o of near(a.x0, a.z0, a.x1, a.z1)) {
   if (inside >= 3 || pip(a.cx, a.cz, o.P) || pip(o.cx, o.cz, a.P)) bb.push({ a: a.i, b: o.i, src: a.src + '/' + o.src, at: [Math.round(a.cx), Math.round(a.cz)], areas: [Math.round(a.A), Math.round(o.A)] });
 }
 // 2) 차도(동네길 이상) 가운데선이 건물 안을 지나감
-const roads = W.r.map((a, i) => ({ i, c: a[0], w: a[1], bridge: a[2], P: a.slice(3) }));
+const roads = W.r.map((a, i) => ({ i, c: a[0], w: a[1], bridge: a[2] & 1, P: a.slice(3) }));
 const br = [];
 for (const r of roads) {
   if (r.c > 4) continue;
