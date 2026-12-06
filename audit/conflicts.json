@@ -1,0 +1,33 @@
+{
+ "generated": "2026-12-06T02:39:58.359Z",
+ "buildings": 32539,
+ "osm": 11964,
+ "overture": 20575,
+ "roads": 7917,
+ "buildingOverlap": 0,
+ "buildingOverlapBySource": {},
+ "buildingOnRoad": 1,
+ "buildingOnRoadBySource": {
+  "osm+bridge": 1
+ },
+ "campusBuildings": 0,
+ "campusRoads": 0,
+ "list": {
+  "bb": [],
+  "br": [
+   {
+    "building": 10186,
+    "src": "osm",
+    "road": 5196,
+    "cls": 0,
+    "bridge": true,
+    "at": [
+     -3662,
+     2961
+    ]
+   }
+  ],
+  "bc": [],
+  "rc": []
+ }
+}
