@@ -154,7 +154,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 const canvas = renderer.domElement;
-canvas.addEventListener('click', () => { if (!document.pointerLockElement) canvas.requestPointerLock?.(); });
+canvas.addEventListener('click', () => { if (!document.pointerLockElement) canvas.requestPointerLock?.()?.catch?.(() => {}); });
 let drag = null;
 canvas.addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; });
 addEventListener('mouseup', () => { drag = null; });
@@ -394,7 +394,7 @@ function updateHud(dt) {
 }
 
 // ── 시작 · 루프 ────────────────────────────────────────
-$('start').onclick = () => { $('loading').style.display = 'none'; canvas.requestPointerLock?.(); toast('📍 서울대입구역 — G로 날기, F로 차, K로 옷 바꾸기'); };
+$('start').onclick = () => { $('loading').style.display = 'none'; canvas.requestPointerLock?.()?.catch?.(() => {}); toast('📍 서울대입구역 — G로 날기, F로 차, K로 옷 바꾸기'); };
 const clock = new THREE.Clock();
 let fpsT = 0, frames = 0;
 function loop() {

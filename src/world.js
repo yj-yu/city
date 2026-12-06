@@ -288,14 +288,29 @@ export function buildRoads(scene, world) {
   const lineMat = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   const chunks = new Map(), wchunks = new Map(), lchunks = new Map();
   const segs = []; // 미니맵·차 길 찾기용
-  for (const a of world.r) {
-    const c = a[0], w = a[1], n = (a.length - 3) / 2;
-    const pts = [];
-    for (let i = 0; i < n; i++) pts.push([a[3 + i * 2], a[4 + i * 2]]);
-    // 촘촘히 (6 m)
+  // 교차로: 차도(동네길 이상) 두 개 넘게 만나는 점. 횡단보도를 긋고, 보도는 교차로 안에서 끊는다
+  const ways = [];
+  for (const a of world.r) { const pts = []; for (let i = 3; i + 1 < a.length; i += 2) pts.push([a[i], a[i + 1]]); ways.push({ c: a[0], w: a[1], bridge: a[2], pts }); }
+  const nk = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
+  const node = new Map();
+  ways.forEach((r, wi) => { if (r.c > 4) return; r.pts.forEach((p, i) => { const k = nk(p[0], p[1]); let o = node.get(k); if (!o) node.set(k, o = { x: p[0], z: p[1], arms: [] }); o.arms.push({ wi, i }); }); });
+  const junctions = [];
+  for (const o of node.values()) {
+    let deg = 0; for (const { wi, i } of o.arms) deg += (i > 0) + (i < ways[wi].pts.length - 1);
+    if (deg < 3) continue;
+    o.R = 0; for (const { wi } of o.arms) o.R = Math.max(o.R, ways[wi].w / 2);
+    junctions.push(o);
+  }
+  const jgrid = new Map(), JG = 40;
+  for (const j of junctions) { const k = Math.floor(j.x / JG) * 100003 + Math.floor(j.z / JG); (jgrid.get(k) || jgrid.set(k, []).get(k)).push(j); }
+  const nearJ = (x, z) => { const gi = Math.floor(x / JG), gj = Math.floor(z / JG); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of jgrid.get((gi + a) * 100003 + gj + b) || []) if (Math.hypot(j.x - x, j.z - z) < j.R + 4) return true; return false; };
+  const SIDE = lin([0.66, 0.63, 0.60]), WHITE = [0.86, 0.86, 0.86];
+  for (const r of ways) {
+    const c = r.c, w = r.w, pts = r.pts, n = pts.length;
+    // 촘촘히 (6 m → 차선 점선을 위해 3 m)
     const P = [pts[0]];
     for (let i = 1; i < n; i++) {
-      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 6));
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(L / 3));
       for (let k = 1; k <= m; k++) P.push([ax + (bx - ax) * k / m, az + (bz - az) * k / m]);
     }
     if (P.length < 2) continue;
@@ -303,13 +318,43 @@ export function buildRoads(scene, world) {
     const mid = P[Math.floor(P.length / 2)];
     const map = c === 8 ? wchunks : chunks, key = chunkKey(mid[0], mid[1]);
     let B = map.get(key); if (!B) map.set(key, B = new GeoBuf());
-    ribbon(B, P, w, ROAD_Y[c], lin(ROAD_COL[c]), c === 8 ? 0 : 0);
-    // 큰 길 가운데 노란 선, 가장자리 흰 선
-    if (c <= 2 && w >= 10) {
-      let L = lchunks.get(key); if (!L) lchunks.set(key, L = new GeoBuf());
-      ribbon(L, P, 0.35, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], 0);
-      ribbon(L, P, 0.2, ROAD_Y[c] + 0.03, [0.8, 0.8, 0.8], w / 2 - 0.8);
-      ribbon(L, P, 0.2, ROAD_Y[c] + 0.03, [0.8, 0.8, 0.8], -(w / 2 - 0.8));
+    ribbon(B, P, w, ROAD_Y[c], lin(ROAD_COL[c]), 0);
+    if (c > 4 || r.bridge) continue;
+    let L = lchunks.get(key); if (!L) lchunks.set(key, L = new GeoBuf());
+    // 보도: 차도(동네길 이상) 양옆, 교차로 안에서는 끊는다 (거리뷰: 서울대입구역·신림역 큰길은 3~5 m 보도)
+    const sw = c <= 1 ? 4 : c <= 3 ? 3 : 1.8;
+    const runs = []; let run = [];
+    for (const p of P) { if (nearJ(p[0], p[1])) { if (run.length > 1) runs.push(run); run = []; } else run.push(p); }
+    if (run.length > 1) runs.push(run);
+    for (const q of runs) { ribbon(B, q, sw, ROAD_Y[c] + 0.12, SIDE, w / 2 + sw / 2); ribbon(B, q, sw, ROAD_Y[c] + 0.12, SIDE, -(w / 2 + sw / 2)); }
+    if (c <= 3 && w >= 9) {
+      // 가운데 노란 겹선, 가장자리 흰 선, 차로 사이 흰 점선
+      for (const q of runs) { // 교차로 안에서는 선을 끊는다
+        ribbon(L, q, 0.15, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], 0.15);
+        ribbon(L, q, 0.15, ROAD_Y[c] + 0.03, [0.85, 0.62, 0.05], -0.15);
+        ribbon(L, q, 0.18, ROAD_Y[c] + 0.03, WHITE, w / 2 - 0.6);
+        ribbon(L, q, 0.18, ROAD_Y[c] + 0.03, WHITE, -(w / 2 - 0.6));
+      }
+      const lanes = Math.max(1, Math.floor((w / 2 - 0.6) / 3.2));
+      for (let l = 1; l < lanes; l++) for (const sgn of [1, -1])
+        for (let i = 0; i + 1 < P.length; i += 2) if (!nearJ(P[i][0], P[i][1])) ribbon(L, [P[i], P[i + 1]], 0.15, ROAD_Y[c] + 0.03, WHITE, sgn * l * 3.2);
+    }
+  }
+  // 횡단보도: 교차로에서 나가는 차도마다, 교차로 가장자리 바로 바깥에 얼룩말 줄
+  for (const j of junctions) {
+    for (const { wi, i } of j.arms) {
+      const r = ways[wi]; if (r.w < 6 || r.bridge) continue;
+      for (const dir of [-1, 1]) {
+        const k = i + dir; if (k < 0 || k >= r.pts.length) continue;
+        let dx = r.pts[k][0] - j.x, dz = r.pts[k][1] - j.z; const len = Math.hypot(dx, dz); if (len < j.R + 6) continue;
+        dx /= len; dz /= len; const nx = -dz, nz = dx, at = j.R + 3.5;
+        const qx = j.x + dx * at, qz = j.z + dz * at, key = chunkKey(qx, qz);
+        let L = lchunks.get(key); if (!L) lchunks.set(key, L = new GeoBuf());
+        for (let o = -r.w / 2 + 0.6; o <= r.w / 2 - 0.6; o += 1.0) {
+          const cx = qx + nx * o, cz = qz + nz * o;
+          ribbon(L, [[cx - dx * 1.5, cz - dz * 1.5], [cx + dx * 1.5, cz + dz * 1.5]], 0.5, ROAD_Y[r.c] + 0.04, WHITE, 0);
+        }
+      }
     }
   }
   const group = new THREE.Group();
