@@ -1,5 +1,7 @@
 # city: 관악구 3D
 
+플레이: https://yj-yu.github.io/city/
+
 서울 관악구 전체를 실제 지도·고도·건물 자료로 세운 웹 3D 월드입니다. 걷고, 차를 몰고, 날 수 있습니다. Vite + Three.js.
 
     npm install
@@ -30,13 +32,13 @@
 
 ## 서울대 관악캠퍼스 (gwanak-rpg 장면)
 
-캠퍼스 안은 gwanak-rpg의 장면을 내보내 실제 자리에 놓습니다 (`src/snu.js`, 캠퍼스 2.5 km 안에 들어오면 받음). GLB(68 MB)는 저장소에 없으니 아래로 다시 만듭니다.
+캠퍼스 안은 gwanak-rpg의 장면을 내보내 실제 자리에 놓습니다 (`src/snu.js`, 캠퍼스 2.5 km 안에 들어오면 받음). 내보낸 GLB(68 MB)는 `public/snu/snu.glb`에 있고, 다시 만들 때는 아래 순서를 따릅니다.
 
 1. `node tools/snu-export-server.mjs <gwanak-rpg 경로>`를 켜고 `http://localhost:5288/index.html`에서 내보내기 스크립트를 돌린다 → `raw/snu/snu-*.glb`, `snu-height.bin`
 2. gwanak-rpg의 `campus.json`에서 경계와 건물 바닥을 `raw/snu/campus.json`으로 옮긴다
 3. 합치고 줄이기: `gltf-transform merge` → `dedup` → `resize 512` → `meshopt` → `public/snu/snu.glb`
 4. `node scripts/build-data.mjs`: 캠퍼스 안의 바깥 건물과 길을 걷어 내고 지형을 캠퍼스 높이에 맞춘다
 
-## 자료 출처
+## 라이선스와 자료 출처
 
-© OpenStreetMap contributors (ODbL), Overture Maps Foundation (ODbL), AWS Terrain Tiles (SRTM 등).
+코드는 MIT입니다 (`LICENSE`). 지도 자료는 © OpenStreetMap contributors, Overture Maps Foundation (ODbL-1.0), 고도는 AWS Terrain Tiles입니다.
