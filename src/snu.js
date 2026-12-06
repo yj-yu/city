@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightAt } from './world.js';
 
 export function snuFootprints(snu) {
@@ -48,6 +49,50 @@ function cardToTree(o) {
   o.castShadow = true; o.receiveShadow = true;
 }
 
+// 같은 재질의 메쉬를 150 m 칸마다 하나로 합친다 (캠퍼스 메쉬 3,200여 개 → 그리기 호출 수백 번)
+function toFloat(geo, m) {
+  const g = new THREE.BufferGeometry();
+  for (const k of Object.keys(geo.attributes)) {
+    const a = geo.getAttribute(k), n = a.count, s = a.itemSize, arr = new Float32Array(n * s);
+    for (let i = 0; i < n; i++) for (let c = 0; c < s; c++) arr[i * s + c] = a.getComponent(i, c);
+    g.setAttribute(k, new THREE.BufferAttribute(arr, s));
+  }
+  if (geo.index) g.setIndex(Array.from(geo.index.array));
+  else { const idx = new Uint32Array(g.attributes.position.count); for (let i = 0; i < idx.length; i++) idx[i] = i; g.setIndex(new THREE.BufferAttribute(idx, 1)); }
+  g.applyMatrix4(m);
+  if (m.determinant() < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } }
+  return g;
+}
+function mergeByMaterial(sc) {
+  sc.updateMatrixWorld(true);
+  const groups = new Map(), drop = [];
+  sc.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.visible || Array.isArray(o.material)) return;
+    for (let p = o.parent; p; p = p.parent) if (!p.visible) return;
+    const geo = o.geometry; if (!geo.attributes.position) return;
+    geo.computeBoundingSphere(); const c = geo.boundingSphere.center.clone().applyMatrix4(o.matrixWorld);
+    const sig = Object.keys(geo.attributes).sort().map(k => k + geo.getAttribute(k).itemSize).join(',');
+    const key = o.material.uuid + '|' + sig + '|' + Math.floor(c.x / 150) + ',' + Math.floor(c.z / 150);
+    let gr = groups.get(key); if (!gr) groups.set(key, gr = { mat: o.material, items: [] });
+    gr.items.push(o); drop.push(o);
+  });
+  const out = new THREE.Group(); let made = 0;
+  for (const { mat, items } of groups.values()) {
+    if (items.length === 1) continue;
+    const merged = mergeGeometries(items.map(o => toFloat(o.geometry, o.matrixWorld)));
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const m = new THREE.Mesh(merged, mat); m.castShadow = m.receiveShadow = true; out.add(m); made++;
+    for (const o of items) o.userData.merged = true;
+  }
+  for (const o of drop) if (o.userData.merged) o.parent.remove(o);
+  // 남은 빈 그룹은 그대로 둔다 (변환만 있는 노드)
+  sc.updateMatrixWorld(true);
+  const keep = new THREE.Group(); keep.add(sc); keep.add(out);
+  // 부모가 없을 때 구운 matrixWorld라 sc 자신의 변환까지 들어 있다: out은 그대로 둔다
+  return { node: keep, made, merged: drop.filter(o => o.userData.merged).length };
+}
+
 export function makeSnu(scene, snu, onProgress) {
   const root = new THREE.Group();
   root.name = 'snu';
@@ -78,7 +123,9 @@ export function makeSnu(scene, snu, onProgress) {
             const ms = Array.isArray(o.material) ? o.material : [o.material];
             for (const m of ms) if (m.map) { m.map.anisotropy = 4; fixCutout(m); }
           });
-          root.add(sc);
+          const r = mergeByMaterial(sc);
+          console.log('snu merge', r.merged, 'meshes →', r.made);
+          root.add(r.node);
         }
       } catch (e) { console.warn('snu', f, e); }
       onProgress?.(++loaded, files.length); console.log('snu loaded', f, performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + 'MB' : '');
